@@ -1,0 +1,26 @@
+{
+  "name": "kaakuchat",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "migrate": "node -e \"require('./db').migrate().then(()=>process.exit(0))\"",
+    "test": "node --test --test-timeout=15000 --test-concurrency=1 test/*.test.js"
+  },
+  "author": "KAAKU",
+  "license": "ISC",
+  "description": "Real-time group chat: Express, Socket.io, PostgreSQL",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "express": "^4.22.3",
+    "pg": "^8.23.1",
+    "socket.io": "^4.8.4"
+  },
+  "keywords": [],
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

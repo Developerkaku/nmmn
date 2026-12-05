@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta name="viewport" content="width=device-width,initial-scale=1.0">
+    <title>Socket.IO chat</title>
+    <style>
+        body {
+            margin: 0;
+            padding-bottom: 3rem;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        #form {
+            /* background: rgba(167, 41, 41, 0.15); */
+            background: rgba(0, 0, 0, 0.15);
+            padding: 0.25rem;
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            display: flex;
+            height: 3rem;
+            box-sizing: border-box;
+            backdrop-filter: blur(10px);
+        }
+
+        #input {
+            border: none;
+            padding: 0 1rem;
+            flex-grow: 1;
+            border-radius: 2rem;
+            margin: 0.25rem;
+        }
+
+        #input:focus {
+            outline: none;
+        }
+
+        #form>button {
+            background: #333;
+            border: none;
+            padding: 0 1rem;
+            margin: 0.25rem;
+            border-radius: 3px;
+            outline: none;
+            color: #fff;
+            cursor: pointer;
+        }
+
+        #messages {
+            list-style-type: none;
+            margin: 0;
+            margin-top: 4rem;
+            padding: 0;
+        }
+
+        #messages>li {
+            position: relative;
+
+            width: fit-content;
+            max-width: 80vw;
+            word-wrap: break-word;
+            padding: 0.2rem 1rem;
+            margin: 1rem;
+            border-radius: 1rem;
+            background-color: #efefef;
+        }
+
+        #messages>li.you {
+            left: 100%;
+            transform: translateX(-150%);
+        }
+
+        #messages>li.serverExtras {
+            width: fit-content;
+            height: fit-content;
+            margin: auto;
+            background-color: #fff;
+        }
+
+        span {
+            font-weight: bold;
+            font-size: .9rem;
+        }
+
+        span.msgBoxStart {
+            width: 1.2rem;
+            height: .9rem;
+            position: absolute;
+            right: 100%;
+            top: 0;
+            border-top-left-radius: .3rem;
+            border-bottom-left-radius: 100%;
+            transform: translateX(75%);
+            background-color: #efefef;
+        }
+
+        #messages>li.you>span.msgBoxStart {
+            /* right: 0; */
+            left: 100%;
+            transform: translateX(-75%);
+            border-top-left-radius: 0;
+            border-top-right-radius: .3rem;
+            border-bottom-left-radius: 0;
+            border-bottom-right-radius: 100%;
+        }
+    </style>
+</head>
+
+<body>
+    <ul id="messages">
+        <!-- <li> <span class="msgBoxStart"></span> <span>as</span> <br> asdasasd</li>
+        <li class="serverExtras">girl has joined the chat</li>
+        <li class="serverExtras">someone is typing ...</li>
+        <li> <span class="msgBoxStart"></span> <span>as</span> <br> asdasasd</li>
+        <li> <span class="msgBoxStart"></span> <span>as</span> <br> asdasasd</li>
+        <li class="serverExtras">boy has joined the chat</li>
+        <li class="you"> <span class="msgBoxStart"></span> <span>as</span> <br> asdasasd</li>
+        <li class="serverExtras">someone is typing ...</li>
+        <li> <span class="msgBoxStart"></span> <span>as</span> <br> asdasasd</li> -->
+    </ul>
+    <form id="form" action="">
+        <input id="input" autocomplete="off" />
+        <button>Send</button>
+        <button id="stats-btn">Stats</button>
+        <button id="toggle-btn">Disconnect</button>
+    </form>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const toggleButton = document.getElementById('toggle-btn');
+        const statsButton = document.getElementById('stats-btn');
+        const form = document.getElementById('form');
+        const input = document.getElementById('input');
+        const messages = document.getElementById('messages');
+
+        const userName = getUserName();
+        const socket = io({
+            auth: { token: "__CHAT_TOKEN__", userName, serverOffset: 0 }
+        });
+
+        function getUserName() {
+            let name;
+            do {
+                name = (prompt("Type your username: ") || "").trim().slice(0, 30);
+                if (!name) alert("The username must contain at least one character");
+            } while (!name);
+            return name;
+        }
+
+        // ---- rendering (textContent only: user input is never parsed as HTML) ----
+        function note(text) {
+            const li = document.createElement("li");
+            li.className = "serverExtras";
+            li.textContent = text;
+            return li;
+        }
+
+        function renderMessage(m) {
+            if (m.kind === "system") return note(m.content);
+            const li = document.createElement("li");
+            if (m.user === userName) li.className = "you";
+            const start = document.createElement("span");
+            start.className = "msgBoxStart";
+            const name = document.createElement("span");
+            name.textContent = m.user;
+            li.append(start, name, document.createElement("br"), document.createTextNode(m.content));
+            return li;
+        }
+
+        const olderLi = document.createElement("li");
+        olderLi.className = "serverExtras";
+        const olderBtn = document.createElement("button");
+        olderBtn.type = "button";
+        olderBtn.textContent = "Load older messages";
+        olderLi.append(olderBtn);
+        let oldestId = null;
+
+        olderBtn.addEventListener("click", () => {
+            if (oldestId !== null) socket.emit("load older", oldestId);
+        });
+
+        socket.on("history", ({ messages: batch, hasMore, older }) => {
+            if (batch.length) {
+                if (older) {
+                    const anchor = olderLi.nextSibling;
+                    batch.forEach((m) => messages.insertBefore(renderMessage(m), anchor));
+                } else {
+                    batch.forEach((m) => messages.append(renderMessage(m)));
+                    window.scrollTo(0, document.body.scrollHeight);
+                }
+                if (oldestId === null || batch[0].id < oldestId) oldestId = batch[0].id;
+                const last = batch[batch.length - 1].id;
+                if (!older && last > socket.auth.serverOffset) socket.auth.serverOffset = last;
+            }
+            if (!older && !olderLi.isConnected) messages.prepend(olderLi);
+            olderLi.style.display = hasMore ? "" : "none";
+        });
+
+        socket.on("chat message", (m) => {
+            messages.append(renderMessage(m));
+            if (oldestId === null) oldestId = m.id;
+            window.scrollTo(0, document.body.scrollHeight);
+            socket.auth.serverOffset = m.id;
+        });
+
+        socket.on("connectionMsg", (event, name) => {
+            messages.append(note(name + " has " + (event === "joined" ? "joined" : "left") + " the chat"));
+            window.scrollTo(0, document.body.scrollHeight);
+        });
+
+        socket.on("server error", (text) => messages.append(note(text)));
+        socket.on("connect_error", (err) => {
+            if (err.message === "unauthorized") {
+                alert("Your session expired. Please join the room again.");
+                window.location.href = "/";
+            }
+        });
+
+        // ---- sending ----
+        form.addEventListener("submit", (e) => {
+            e.preventDefault();
+            if (input.value.trim()) {
+                socket.emit("chat message", input.value);
+                input.value = "";
+            }
+            socket.emit("typingEvent", "stopped");
+        });
+
+        // ---- typing indicator ----
+        input.addEventListener("input", () => {
+            if (input.value) socket.emit("typingEvent", "typing");
+        });
+        input.addEventListener("blur", () => socket.emit("typingEvent", "stopped"));
+        socket.on("typingEvent", (event, name) => {
+            const existing = document.querySelector("[data-id]");
+            if (event === "stopped") {
+                if (existing) existing.remove();
+            } else if (!existing) {
+                const li = note(name + " is typing ...");
+                li.dataset.id = name;
+                messages.append(li);
+                window.scrollTo(0, document.body.scrollHeight);
+            }
+        });
+
+        // ---- room stats (SQL aggregate on the server) ----
+        statsButton.addEventListener("click", (e) => {
+            e.preventDefault();
+            socket.emit("stats", (rows) => {
+                if (!rows.length) return messages.append(note("No messages yet."));
+                const lines = rows.map((r) => r.user + ": " + r.messages);
+                messages.append(note("Room stats (" + rows[0].total + " messages). Top posters: " + lines.join(", ")));
+                window.scrollTo(0, document.body.scrollHeight);
+            });
+        });
+
+        // ---- connect / disconnect ----
+        toggleButton.addEventListener("click", (e) => {
+            e.preventDefault();
+            if (socket.connected) {
+                toggleButton.innerText = "Connect";
+                socket.disconnect();
+                if (confirm("Are you sure you wanna disconnect from the room and the server")) {
+                    window.location.href = "/";
+                }
+            } else {
+                toggleButton.innerText = "Disconnect";
+                socket.connect();
+            }
+        });
+    </script>
+</body>
+
+</html>
